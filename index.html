@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MØVIXA Admin</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;color:#fff;background:linear-gradient(#2a0000,#000 60%) fixed #000;min-height:100vh}
+[hidden]{display:none!important}
+.glass{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.25);border-radius:10px}
+input,button{font:inherit;color:#fff;border-radius:10px;padding:12px 14px}
+input{width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);outline:none}
+input:focus{border-color:#d50000}
+button{background:#d50000;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
+h1{letter-spacing:3px;font-size:22px}
+#login{max-width:340px;margin:0 auto;padding:18vh 20px 0}
+#login form{display:grid;gap:12px;padding:22px;text-align:center}
+#msg{color:#ff8a80;font-size:14px;min-height:18px}
+#app{max-width:1100px;margin:0 auto;padding:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin-bottom:10px}
+#online{font-size:14px;color:#69f0ae;margin-left:auto}
+header button{padding:8px 12px}
+#count{font-size:13px;color:#aaa;margin:10px 2px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;background:#111;display:block}
+.card b{display:block;font-size:13px;margin-top:5px;overflow-wrap:anywhere}
+.card small{color:#aaa;font-size:11px}
+#grid{padding:6px;gap:14px 12px}
+.card{cursor:pointer;border-radius:10px;transition:transform .18s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.card.sel{transform:scale(1.07);position:relative;z-index:1}
+.card.sel img{box-shadow:0 0 16px 3px #d50000}
+.card.sel b,.card.sel small{color:#fff;text-shadow:0 0 8px #fff}
+dialog{margin:auto;width:min(92vw,520px);max-height:90vh;overflow:auto;padding:18px;color:#fff;background:#14080a;border:1px solid rgba(255,255,255,.3);border-radius:14px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog h2{font-size:17px;margin-bottom:12px;text-align:center;overflow-wrap:anywhere}
+.row{display:flex;gap:10px;margin-top:12px}.row button{flex:1}
+.sub{background:rgba(255,255,255,.15)}
+label{display:block;font-size:12px;color:#bbb;margin:10px 0 4px}
+textarea{width:100%;font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:10px;outline:none;resize:vertical}
+label.check{display:flex;align-items:center;gap:8px;color:#fff;font-size:14px}.check input{width:auto}
+#add{width:100%;margin-top:10px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;border:1px solid #d50000;border-radius:10px;padding:10px 16px;font-size:14px;z-index:9}
+</style>
+</head>
+<body>
+<section id="login">
+  <form class="glass" id="form" autocomplete="off">
+    <h1>MØVIXA</h1>
+    <input id="email" type="email" placeholder="Admin email" required>
+    <input id="pass" type="password" placeholder="Password" autocomplete="new-password" required>
+    <button id="go">LOGIN</button>
+    <div id="msg"></div>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <header class="glass"><h1>MØVIXA</h1><span id="online"></span><button id="out">Logout</button></header>
+  <input id="search" type="search" placeholder="Search movie, category...">
+  <button id="add">+ Add Movie</button>
+  <div id="count">Loading...</div>
+  <div id="grid"></div>
+</main>
+
+<dialog id="menu">
+  <h2 id="menuName"></h2>
+  <div class="row"><button id="edit" class="sub">Edit</button><button id="del">Delete</button></div>
+  <div class="row"><button class="sub close">Cancel</button></div>
+</dialog>
+
+<dialog id="confirm">
+  <h2>Delete karein?</h2>
+  <p id="confirmName" style="text-align:center;overflow-wrap:anywhere"></p>
+  <div class="row"><button class="sub close">Cancel</button><button id="yes">DELETE</button></div>
+</dialog>
+
+<dialog id="editor">
+  <form id="edForm" autocomplete="off">
+    <h2 id="edTitle"></h2>
+    <div id="fields"></div>
+    <label class="check"><input type="checkbox" id="NOTIFY"> Notify</label>
+    <label class="check"><input type="checkbox" id="LATEST"> Latest</label>
+    <div class="row"><button type="button" class="sub close">Cancel</button><button id="save">SAVE</button></div>
+  </form>
+</dialog>
+<div id="toast" hidden></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, onValue, push, update, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyCVG72oS1qkSCDbI-DAR3R1xu6xpVQt_Hg",
+  authDomain: "movie-48e6a.firebaseapp.com",
+  databaseURL: "https://movie-48e6a-default-rtdb.firebaseio.com",
+  projectId: "movie-48e6a",
+  storageBucket: "movie-48e6a.firebasestorage.app",
+  messagingSenderId: "722509911215",
+  appId: "1:722509911215:web:2a2d34c2d0897571d4705a"
+});
+// inMemoryPersistence: login save nahi hota, refresh / new tab par dobara maangega
+const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+const db = getDatabase(app);
+const $ = id => document.getElementById(id);
+let movies = [], stops = [], selected = "", current = null;
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  $("msg").textContent = "";
+  $("go").disabled = true;
+  try {
+    await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pass").value);
+    $("form").reset();
+  } catch (err) {
+    $("msg").textContent =
+      /invalid-credential|wrong-password|user-not-found/.test(err.code) ? "Email ya password galat hai" :
+      err.code === "auth/too-many-requests" ? "Bahut baar try kiya, thodi der baad karo" :
+      err.code === "auth/network-request-failed" ? "Internet check karo" : "Error: " + err.code;
+  }
+  $("go").disabled = false;
+};
+$("out").onclick = () => signOut(auth);
+// back button se purana page wapas aaye to bhi login maange
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+
+onAuthStateChanged(auth, user => {
+  $("login").hidden = !!user;
+  $("app").hidden = !user;
+  stops.forEach(stop => stop());
+  stops = [];
+  if (!user) {
+    movies = []; selected = ""; current = null; $("grid").replaceChildren();
+    document.querySelectorAll("dialog[open]").forEach(d => d.close());
+    return;
+  }
+  stops.push(onValue(ref(db, "movie"), snap => {
+    movies = [];
+    snap.forEach(c => { movies.push({ id: c.key, ...c.val() }); });
+    movies.sort((a, b) => (Number(b.TIME) || 0) - (Number(a.TIME) || 0));
+    render();
+  }, err => $("count").textContent = "Movies load nahi hui: " + err.message));
+  stops.push(onValue(ref(db, "online"),
+    s => $("online").textContent = "● " + s.size + " online",
+    () => $("online").textContent = ""));
+});
+
+const clean = s => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function render() {
+  const q = clean($("search").value);
+  const list = movies.filter(m => !q || clean(m["MOVIE NAME"]).includes(q) || clean(m.CATEGORY).includes(q));
+  $("count").textContent = list.length + " / " + movies.length + " movies";
+  $("grid").replaceChildren(...list.map(m => {
+    const card = document.createElement("div");
+    card.className = "card" + (m.id === selected ? " sel" : "");
+    // touch / mistouch par halka zoom, agle movie ko chhune tak rehta hai
+    card.onpointerdown = () => {
+      selected = m.id;
+      document.querySelector(".card.sel")?.classList.remove("sel");
+      card.classList.add("sel");
+    };
+    card.onclick = () => { current = m; $("menuName").textContent = m["MOVIE NAME"] || "(no name)"; $("menu").showModal(); };
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = m["MOVIE POSTER"] || "data:,";
+    img.alt = "";
+    const name = document.createElement("b");
+    name.textContent = m["MOVIE NAME"] || "(no name)";
+    const info = document.createElement("small");
+    info.textContent = [m.CATEGORY, m.QUALITY, m.RATING && "★ " + m.RATING].filter(Boolean).join(" · ");
+    card.append(img, name, info);
+    return card;
+  }));
+}
+$("search").oninput = render;
+
+// ---------- Edit / Delete ----------
+const FIELDS = [ // [Firebase key, label, lines]
+  ["MOVIE NAME","Movie name",1],["MOVIE DESCRIPTION","Description",5],["MOVIE POSTER","Poster link",1],
+  ["POSTER 2","Poster 2 link",1],["TYPE","Type",1],["SCREENSHOTS","Screenshots (ek line me ek link)",4],
+  ["TRAILER","Trailer (YouTube link)",1],["STREAM","Stream",4],["DATE","Date",1],["TIME","Time (ms)",1],
+  ["QUALITY","Quality",1],["RATING","Rating",1],["PRINT","Print",1],["INDUSTRY","Industry",1],
+  ["LANGUAGE","Language",1],["CATEGORY","Category",1],["SUBTITLES","Subtitles  (Hindi | https://....srt)",2],
+  ["LINKS","Links",8],["EPLINKS","Episode links",6]
+];
+const input = {};
+for (const [key, text, lines] of FIELDS) {
+  const label = document.createElement("label");
+  label.textContent = text;
+  const el = document.createElement(lines > 1 ? "textarea" : "input");
+  if (lines > 1) el.rows = lines; else el.type = key === "DATE" ? "date" : "text";
+  input[key] = el;
+  $("fields").append(label, el);
+}
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const pad = n => String(n).padStart(2, "0");
+const toInput = d => isNaN(d) ? "" : d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+
+let editId = "", oldDate = "", oldTime = "";
+function openEditor(m) {
+  editId = m ? m.id : "";
+  $("edTitle").textContent = m ? "Edit Movie" : "Add Movie";
+  for (const [key] of FIELDS) input[key].value = m?.[key] ?? "";
+  // purani movie: SCREENSHOT 1-3 se bharo
+  if (m && !input.SCREENSHOTS.value.trim())
+    input.SCREENSHOTS.value = [1,2,3].map(i => String(m["SCREENSHOT " + i] ?? "").trim()).filter(v => v.startsWith("http")).join("\n");
+  input.DATE.value = oldDate = m?.DATE ? toInput(new Date(m.DATE)) : "";
+  oldTime = input.TIME.value;
+  $("NOTIFY").checked = m?.NOTIFY === undefined || m.NOTIFY === true;
+  $("LATEST").checked = m?.LATEST === true;
+  $("editor").showModal();
+  $("editor").scrollTop = 0;
+}
+
+// Admin app ke _doUpload jaisa hi data banata hai
+function buildData() {
+  const data = {};
+  for (const [key] of FIELDS) if (key !== "DATE" && key !== "TIME") data[key] = input[key].value;
+  for (const key of ["EPLINKS","TRAILER","SCREENSHOTS","PRINT","INDUSTRY","LANGUAGE","RATING"]) data[key] = data[key].trim();
+  data.NOTIFY = $("NOTIFY").checked;
+  data.LATEST = $("LATEST").checked;
+
+  const date = input.DATE.value, typed = input.TIME.value.trim();
+  const dateChanged = date && date !== oldDate, timeChanged = typed && typed !== oldTime;
+  let time = Number(typed) || 0;
+  if (time && time < 1e11) time *= 1000;
+  let day = date ? new Date(date + "T00:00:00") : null;
+  if (dateChanged && !timeChanged) { // nayi date, abhi ka clock time
+    const now = new Date();
+    day.setHours(now.getHours(), now.getMinutes(), now.getSeconds());
+    time = day.getTime();
+  }
+  if (!time) time = Date.now();
+  // edit par TIME 1 ms badalta hai, taaki NOTIFY wali movie ka notification aaye
+  if (editId && !dateChanged && !timeChanged && oldTime) time += time % 2 === 0 ? 1 : -1;
+  data.TIME = time;
+  if (!editId || dateChanged || timeChanged) {
+    const d = day || new Date(time);
+    data.DATE = MONTHS[d.getMonth()] + " " + pad(d.getDate()) + ", " + d.getFullYear();
+  }
+
+  const urls = data.LINKS.split("\n").map(l => l.trim()).filter(Boolean)
+    .map(l => l.slice(l.lastIndexOf("|") + 1).trim());
+  for (let i = 0; i < 5; i++) data["D " + (i + 1)] = urls[i] || "";
+  return data;
+}
+
+function toast(text) {
+  (document.querySelector("dialog[open]") || document.body).append($("toast"));
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $("toast").hidden = true, 3000);
+}
+
+document.querySelectorAll(".close").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("add").onclick = () => openEditor(null);
+$("edit").onclick = () => { $("menu").close(); openEditor(current); };
+$("del").onclick = () => { $("menu").close(); $("confirmName").textContent = current["MOVIE NAME"] || "(no name)"; $("confirm").showModal(); };
+$("yes").onclick = async () => {
+  const id = current?.id;
+  $("confirm").close();
+  if (!id) return; // khali id se poora movie node delete na ho
+  try { await remove(ref(db, "movie/" + id)); toast("Movie delete ho gayi"); }
+  catch (e) { toast("Delete failed: " + e.message); }
+};
+$("edForm").onsubmit = async e => {
+  e.preventDefault();
+  if (!input["MOVIE NAME"].value.trim()) return toast("Movie name likho");
+  if (editId && !movies.some(m => m.id === editId)) return toast("Ye movie delete ho chuki hai");
+  $("save").disabled = true;
+  try {
+    const id = editId || push(ref(db, "movie")).key;
+    await update(ref(db, "movie/" + id), buildData());
+    $("editor").close();
+    toast(editId ? "Movie update ho gayi" : "Movie upload ho gayi");
+  } catch (err) { toast("Save failed: " + err.message); }
+  $("save").disabled = false;
+};
+</script>
+</body>
+</html>
